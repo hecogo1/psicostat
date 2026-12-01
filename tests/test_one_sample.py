@@ -21,8 +21,7 @@ def _design(**kw):
 def test_recommendation_and_validation():
     assert recommend(_design()).test == "ttest_one" and recommend(_design()).fallback == "wilcoxon_one"
     assert recommend(_design(dv_type="ordinal")).test == "wilcoxon_one"
-    with pytest.raises(ValueError):
-        _design(dv_type="nominal")
+    assert recommend(_design(dv_type="nominal", dv_levels=["a", "b", "c"])).test == "chi2_gof"   # nominal DV: goodness of fit (#43)
     with pytest.raises(ValueError):
         _design(test_value="abc")
     assert _design(test_value="3,5").test_value == 3.5     # decimal comma accepted

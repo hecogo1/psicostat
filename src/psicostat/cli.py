@@ -70,9 +70,13 @@ def wizard(lang="es"):
         if kw["design"] in ("within", "mixed"):
             kw["rho"] = _ask(t("q_rho", lang), 0.5, cast=float)
     elif analysis == "onesample":
-        kw["dv_type"] = _ask(t("q_dv_type", lang), 1, [(x, t("t_" + x, lang)) for x in ("continuous", "ordinal")])
+        kw["dv_type"] = _ask(t("q_dv_type", lang), 1, [(x, t("t_" + x, lang)) for x in ("continuous", "ordinal", "nominal")])
         kw["dv_name"] = _ask(t("q_dv_name", lang), "puntuacion")
-        kw["test_value"] = _ask(t("q_test_value", lang), 0.0, cast=float)
+        if kw["dv_type"] == "nominal":
+            kw["dv_levels"] = _list(_ask(t("q_dv_levels", lang), "si,no"))
+            kw["expected_props"] = _ask(t("q_expected_props", lang), "")
+        else:
+            kw["test_value"] = _ask(t("q_test_value", lang), 0.0, cast=float)
     elif analysis == "association":
         kw.update(dv_type="nominal", iv_type="nominal")
         kw["iv_name"] = _ask(t("q_iv_name", lang), "var1")
