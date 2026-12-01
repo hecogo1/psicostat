@@ -68,6 +68,7 @@ class Design:
     cluster_size: int = 20           # multilevel: expected mean number of observations per cluster (sample size planning)
     icc_plan: float = 0.10           # multilevel: expected intraclass correlation of the DV (design effect)
     test_value: float = 0.0          # onesample: reference value μ₀ (test norm, scale midpoint, cut-off…)
+    expected_props: list = field(default_factory=list)   # onesample, nominal DV: expected proportion of each category (empty = equal)
     covariates: list = field(default_factory=list)
     effect_label: str = "medium"
     effect_size: Optional[float] = None
@@ -172,8 +173,9 @@ class Design:
             except ValueError:
                 raise ValueError("El valor de referencia (μ₀) debe ser un número / the reference value (μ₀) must be a number") from None
             if self.dv_type == "nominal":
-                raise ValueError("La comparación con un valor de referencia necesita una VD cuantitativa u ordinal / "
-                                 "comparing with a reference value needs a continuous or ordinal DV")
+                if len(self.dv_levels) < 2 or len(set(self.dv_levels)) != len(self.dv_levels):
+                    raise ValueError("Indica al menos 2 categorías distintas / give at least 2 distinct categories")
+                self.expected_props = _proportions(self.expected_props, len(self.dv_levels))
         self.covariates = [str(x).strip() for x in self.covariates if str(x).strip()]
         if self.analysis == "correlation" and self.covariates:
             if len(set(self.covariates)) != len(self.covariates):
@@ -269,6 +271,22 @@ def recommend(d: Design) -> Recommendation:
         return Recommendation("chi2", "fisher", "w", [indep, "a_expected"],
                               [("Si alguna frecuencia esperada es < 5 en una tabla 2×2 se usa la prueba exacta de Fisher.",
                                 "If any expected count is < 5 in a 2×2 table, Fisher's exact test is used.")])
+    if d.analysis == "onesample" and d.dv_type == "nominal":
+        k = len(d.dv_levels)
+        exp = ", ".join(f"{c} = {fmt_pct(p)}" for c, p in zip(d.dv_levels, d.expected_props))
+        notes = [(f"Se compara la distribución observada de {d.dv_name} en sus {k} categorías con las proporciones esperadas "
+                  f"({exp}); el tamaño del efecto es la w de Cohen = √(χ²/N), con IC 95% por la distribución chi-cuadrado no central.",
+                  f"The observed distribution of {d.dv_name} across its {k} categories is compared with the expected proportions "
+                  f"({exp}); the effect size is Cohen's w = √(χ²/N), with a 95% CI from the noncentral chi-square distribution."),
+                 ("Los residuos tipificados corregidos (|z| > 1.96) indican qué categorías se alejan de lo esperado.",
+                  "Adjusted standardized residuals (|z| > 1.96) show which categories depart from expectation.")]
+        if k == 2:
+            return Recommendation("chi2_gof", "binomial", "w", [indep, "a_expected"],
+                                  notes + [("Si alguna frecuencia esperada es < 5 se usa la prueba binomial exacta.",
+                                            "If any expected count is < 5, the exact binomial test is used.")])
+        return Recommendation("chi2_gof", None, "w", [indep, "a_expected"],
+                              notes + [("Si alguna frecuencia esperada es < 5, interpreta con cautela o agrupa categorías.",
+                                        "If any expected count is < 5, interpret with caution or collapse categories.")])
     if d.analysis == "onesample":
         mu = _g(d.test_value)
         notes = [(f"Se compara la media de {d.dv_name} con el valor de referencia μ₀ = {mu} (p. ej., la media normativa de un test, "
@@ -440,6 +458,30 @@ def recommend(d: Design) -> Recommendation:
                             "si son homogéneas, post hoc de Tukey.",
                             "If variances are heterogeneous, Welch's ANOVA with Games-Howell post hoc is used; "
                             "otherwise Tukey post hoc.")])
+
+
+def _proportions(values, k):
+    """Expected proportions for k categories: empty = equal; proportions, percentages or ratios are rescaled to sum 1."""
+    if isinstance(values, str):
+        values = values.split(";") if ";" in values else values.split(":") if ":" in values else values.split(",")
+    vals = [str(v).strip() for v in (values or []) if str(v).strip()]
+    if not vals:
+        return [1 / k] * k
+    try:
+        p = [float(v.replace(",", ".")) for v in vals]
+    except ValueError:
+        raise ValueError("Las proporciones esperadas deben ser números / expected proportions must be numbers") from None
+    if len(p) != k:
+        raise ValueError(f"Indica una proporción esperada por categoría ({k}) / give one expected proportion per category ({k})")
+    if any(not x > 0 for x in p):
+        raise ValueError("Las proporciones esperadas deben ser mayores que 0 / expected proportions must be greater than 0")
+    tot = sum(p)
+    return [x / tot for x in p]
+
+
+def fmt_pct(p):
+    """Proportion as a compact percentage: 0.25 -> '25%', 1/3 -> '33.3%'."""
+    return f"{100 * p:.1f}".rstrip("0").rstrip(".") + "%"
 
 
 def _g(x):

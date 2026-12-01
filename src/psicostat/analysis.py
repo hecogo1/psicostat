@@ -299,6 +299,20 @@ def _plot_one_sample(x, mu0, xlabel, outdir, name="fig_una_muestra.png"):
     return _save(fig, outdir, name)
 
 
+def _plot_gof(cats, obs_prop, exp_prop, xlabel, outdir, name="fig_bondad_ajuste.png"):
+    """Observed vs expected proportion of each category."""
+    fig, ax = plt.subplots(figsize=(6, 4))
+    x = np.arange(len(cats))
+    ax.bar(x - .2, 100 * np.asarray(obs_prop), .4, color="#0F766E", label="Observado / Observed")
+    ax.bar(x + .2, 100 * np.asarray(exp_prop), .4, color="#CCFBF1", edgecolor="#0F766E", hatch="//", label="Esperado / Expected")
+    ax.set_xticks(x, [str(c) for c in cats])
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel("%")
+    ax.legend(frameon=False, fontsize=8.5)
+    ax.spines[["top", "right"]].set_visible(False)
+    return _save(fig, outdir, name)
+
+
 def _plot_interaction(means: pd.DataFrame, ses: pd.DataFrame, xlabel, ylabel, outdir, name="fig_interaccion.png"):
     fig, ax = plt.subplots(figsize=(6, 4))
     x = np.arange(len(means.columns))
@@ -365,7 +379,7 @@ def analyze(d: Design, data, outdir=None) -> Result:
     need = _check_columns(d, df)
     n0 = len(df)
     numeric_cols = [c for c in need if c != "id" and c not in (d.iv_name, d.factor_b_name)]
-    if rec.test in ("chi2", "fisher"):
+    if rec.test in ("chi2", "fisher", "chi2_gof", "binomial"):
         numeric_cols = []
     if rec.test in ("linreg", "logreg") and d.iv_type == "nominal":
         numeric_cols = [d.dv_name] if rec.test == "linreg" else []
@@ -397,7 +411,7 @@ def analyze(d: Design, data, outdir=None) -> Result:
         "anova_oneway": _oneway, "kruskal": _oneway,
         "anova_factorial": _factorial, "ancova": _ancova,
         "anova_rm": _rm, "friedman": _rm, "anova_mixed": _mixed,
-        "chi2": _chi2, "fisher": _chi2, "mcnemar": _mcnemar, "cochran": _cochran,
+        "chi2": _chi2, "fisher": _chi2, "chi2_gof": _goodness_of_fit, "binomial": _goodness_of_fit, "mcnemar": _mcnemar, "cochran": _cochran,
         "pearson": _corr, "spearman": _corr, "linreg": _linreg, "logreg": _logreg, "ordreg": _ordreg, "mediation": _mediation,
         "moderation": _moderation, "reliability": _reliability,
         "kappa": _agreement, "fleiss": _agreement, "icc": _agreement, "mixedlm": _mixedlm,
@@ -837,6 +851,52 @@ def _chi2(d, df, res, outdir):
         res.posthoc_method = "residuos tipificados corregidos / adjusted standardized residuals (|z| > 1.96)"
     tab.columns.name = b
     res.figures.append(_plot_bars(tab, outdir))
+
+
+def _goodness_of_fit(d, df, res, outdir):
+    """One categorical variable vs expected proportions: χ² goodness of fit (exact binomial test if k = 2 and E < 5)."""
+    y = df[d.dv_name].astype(str).str.strip()
+    cats = list(d.dv_levels)
+    unknown = sorted(set(y) - set(cats))
+    if unknown:
+        raise DataError(f"Categorías de {d.dv_name} que no están en el diseño / categories not in the design: {unknown}")
+    obs = y.value_counts().reindex(cats, fill_value=0).to_numpy(float)
+    n, k = int(obs.sum()), len(cats)
+    pi = np.asarray(d.expected_props, float)
+    exp = n * pi
+    chi, p = stats.chisquare(obs, exp)
+    dof = k - 1
+    w = np.sqrt(chi / n)
+    ci = E.cohen_w_ci(chi, dof, n)
+    adj = (obs - exp) / np.sqrt(exp * (1 - pi))          # adjusted standardized residuals (Agresti, 2013)
+    low = int((exp < 5).sum())
+    res.assumptions.append({"key": "a_expected", "detail": f"{low}/{k} < 5 (min = {exp.min():.2f})", "p": None, "ok": low == 0})
+    lab = f"{d.dv_name} ~ π₀"
+    if low and k == 2 and d.auto_fallback:
+        res.test, res.fallback_reason = "binomial", "a_expected"
+        bt = stats.binomtest(int(obs[0]), n, pi[0])
+        lo, hi = bt.proportion_ci(confidence_level=.95, method="exact")
+        res.rows.append(_row(lab, "binomial", None, None, bt.pvalue, "w", w, ci))
+        res.notes.append((f"Proporción observada de «{cats[0]}»: {E.fmt_num(obs[0] / n, True)}, IC 95% exacto de Clopper-Pearson "
+                          f"[{E.fmt_num(lo, True)}, {E.fmt_num(hi, True)}], frente a la esperada π₀ = {E.fmt_num(pi[0], True)}.",
+                          f"Observed proportion of “{cats[0]}”: {E.fmt_num(obs[0] / n, True)}, exact Clopper-Pearson 95% CI "
+                          f"[{E.fmt_num(lo, True)}, {E.fmt_num(hi, True)}], against the expected π₀ = {E.fmt_num(pi[0], True)}."))
+    else:
+        res.rows.append(_row(lab, "χ²", f"{dof}, N = {n}", chi, p, "w", w, ci))
+        if low:
+            res.notes.append(("Hay frecuencias esperadas < 5: interpreta con cautela o agrupa categorías.",
+                              "Some expected counts are < 5: interpret with caution or collapse categories."))
+    res.descriptives = pd.DataFrame({
+        "categoría/category": cats, "n_obs": obs.astype(int), "%_obs": 100 * obs / n, "%_esp/%_exp": 100 * pi,
+        "n_esp/n_exp": exp, "z_res": adj})
+    if k > 2:
+        out = [f"{c} (z = {E.fmt_num(z)})" for c, z in zip(cats, adj) if abs(z) > 1.96]
+        if out:
+            res.notes.append(("Categorías que se alejan de lo esperado (residuo tipificado corregido |z| > 1.96; positivo = más casos "
+                              f"de los esperados): {', '.join(out)}.",
+                              "Categories departing from expectation (adjusted standardized residual |z| > 1.96; positive = more cases "
+                              f"than expected): {', '.join(out)}."))
+    res.figures.append(_plot_gof(cats, obs / n, pi, d.dv_name, outdir))
 
 
 def _binary(series):

@@ -36,6 +36,14 @@ def cramers_v_ci(chi2, df, n, k_min, conf=0.95):
     return f(lo), min(f(hi), 1.0)
 
 
+def cohen_w_ci(chi2, df, n, conf=0.95):
+    """CI for Cohen's w = √(χ²/N) by inverting the noncentral χ² distribution (λ = N·w²; Smithson, 2003).
+
+    Unlike Cramér's V, w is not capped at 1 (goodness of fit with unequal expected proportions)."""
+    lo, hi = _ncp_bounds(lambda lam: stats.ncx2.cdf(chi2, df, lam) if lam > 0 else stats.chi2.cdf(chi2, df), conf)
+    return math.sqrt(max(lo, 0) / n), math.sqrt(max(hi, 0) / n)
+
+
 def omega2_welch_ci(F, df1, df2, n, conf=0.95):
     """CI for ω² after Welch's ANOVA by inverting the noncentral F distribution (Steiger, 2004).
 
@@ -221,7 +229,7 @@ def magnitude(symbol, value):
         return None
     v = abs(value)
     th = {"g": (.2, .5, .8), "d": (.2, .5, .8), "d_z": (.2, .5, .8),
-          "r": (.1, .3, .5), "r_s": (.1, .3, .5), "r_rb": (.1, .3, .5), "V": (.1, .3, .5), "W": (.1, .3, .5),
+          "r": (.1, .3, .5), "r_s": (.1, .3, .5), "r_rb": (.1, .3, .5), "V": (.1, .3, .5), "W": (.1, .3, .5), "w": (.1, .3, .5),
           "η²p": (.01, .06, .14), "ω²": (.01, .06, .14), "ε²": (.01, .06, .14),
           "R²": (.02, .13, .26), "β": (.1, .3, .5), "g_C": (.05, .15, .25),
           "a": (.14, .39, .59), "b": (.14, .39, .59), "c": (.14, .39, .59), "c′": (.14, .39, .59), "a×b": (.01, .09, .25),

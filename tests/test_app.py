@@ -250,3 +250,17 @@ def test_one_sample_example_in_ui():
     assert not at.exception
     html = " ".join(m.value for m in at.markdown)
     assert "valor de referencia μ₀ = 50" in html and "d = 0.57" in html
+
+
+def test_goodness_of_fit_example_in_ui():
+    at = _app()
+    at.selectbox(key="k_example").set_value("goodness").run()
+    assert at.session_state.k_analysis == "onesample" and at.session_state.k_dv_type == "nominal"
+    at.button(key="nav_1").click().run()
+    assert not at.exception
+    assert at.text_input(key="k_expected_props").value == "60; 25; 15"
+    at.button(key="nav_5").click().run()
+    at.button(key="run").click().run()
+    assert not at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "bondad de ajuste" in html and "w = 0.26" in html

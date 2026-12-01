@@ -141,6 +141,12 @@ def sample_size(d: Design, rec=None) -> dict:
         npg = n_total // g
         method = (f"ANOVA mixto {g}×{m} (máximo N entre efecto entre, intra e interacción; ρ = {rho})",
                   f"{g}×{m} mixed ANOVA (largest N across between, within and interaction effects; ρ = {rho})")
+    elif test in ("chi2_gof", "binomial"):
+        df = len(d.dv_levels) - 1
+        n_total = _min_n(lambda n: _chi2_power(es ** 2 * n, df, a), pw, 2)
+        npg = None
+        method = (f"prueba chi-cuadrado de bondad de ajuste, {len(d.dv_levels)} categorías; gl = {df}, efecto w",
+                  f"chi-square goodness-of-fit test, {len(d.dv_levels)} categories; df = {df}, effect w")
     elif test in ("chi2", "fisher", "mcnemar", "cochran"):
         if test == "chi2" or test == "fisher":
             df = (d.n_groups - 1) * (len(d.dv_levels) - 1)
@@ -275,6 +281,15 @@ def sample_size(d: Design, rec=None) -> dict:
                       "(f² ≈ .01–.02; Aguinis et al., 2005), así que «mediano» puede subestimar mucho el N necesario.",
                       "Interaction f² = ΔR² / (1 − full-model R²). In psychology interactions are usually small "
                       "(f² ≈ .01–.02; Aguinis et al., 2005), so “medium” can badly underestimate the N needed."))
+    if test in ("chi2_gof", "binomial"):
+        pmin = min(d.expected_props)
+        nmin = math.ceil(5 / pmin)
+        notes.append(("w de Cohen = √Σ (p₁ − p₀)² / p₀, donde p₀ son las proporciones esperadas y p₁ las que crees que hay en la población."
+                      + (f" Para que todas las frecuencias esperadas sean ≥ 5 hacen falta al menos N = {nmin} (la proporción esperada más pequeña es {pmin:.1%})."
+                         if nmin > n_total else ""),
+                      "Cohen's w = √Σ (p₁ − p₀)² / p₀, where p₀ are the expected proportions and p₁ those you believe hold in the population."
+                      + (f" At least N = {nmin} is needed for every expected count to be ≥ 5 (the smallest expected proportion is {pmin:.1%})."
+                         if nmin > n_total else "")))
     if test == "reliability":
         notes.append(("La fórmula de Bonett es una aproximación al contraste F exacto de Feldt (difiere en 1 caso como mucho; supone ítems "
                       "paralelos y normalidad). Para validar la estructura de un cuestionario nuevo con análisis factorial se suelen necesitar más participantes.",

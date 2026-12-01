@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
-from .design import DIRECTIONAL_TESTS, EQUIVALENCE_TESTS, assumption_label, hypothesis_text, recommend
+from .design import DIRECTIONAL_TESTS, EQUIVALENCE_TESTS, assumption_label, fmt_pct, hypothesis_text, recommend
 from .effects import fmt_num, fmt_p, magnitude
 from .i18n import t
 from .power import explain, sample_size
@@ -111,6 +111,10 @@ def _subject(r, lang):
         return f"La pendiente simple de {x} cuando {cond}" if es else f"The simple slope of {x} when {cond}"
     if r["stat_symbol"] == "t" and " × " in lab:      # X × W interaction term (moderation)
         return f"La interacción {lab}" if es else f"The {lab} interaction"
+    if lab.endswith(" ~ π₀"):
+        v = lab[:-len(" ~ π₀")]
+        return (f"La discrepancia entre la distribución observada de {v} y la esperada" if es else
+                f"The discrepancy between the observed and the expected distribution of {v}")
     if " vs μ₀ = " in lab:
         a, b = lab.split(" vs μ₀ = ", 1)
         mean_es, mean_en = ("la media de ", "the mean of ") if r["stat_symbol"] == "t" else ("", "")
@@ -134,6 +138,8 @@ def _subject(r, lang):
 
 def _desc_sentence(res, lang):
     dsc = res.descriptives
+    if res.test in ("chi2_gof", "binomial") and dsc is not None:
+        return _gof_sentence(res, lang)
     if dsc is None or "M" not in dsc.columns:
         return ""
     parts = []
@@ -147,6 +153,19 @@ def _desc_sentence(res, lang):
             parts.append(f"{r['grupo/group']} (M = {r['M']:.2f}, {sd} = {r['DT/SD']:.2f}, n = {int(r['n'])})")
     head = "Los estadísticos descriptivos fueron: " if lang == "es" else "Descriptive statistics were: "
     return head + "; ".join(parts) + "."
+
+
+def _expected_txt(d):
+    """'seguro = 60%, evitativo = 25%, ansioso = 15%' (expected proportions of a goodness-of-fit design)."""
+    return ", ".join(f"{c} = {fmt_pct(p)}" for c, p in zip(d.dv_levels, d.expected_props))
+
+
+def _gof_sentence(res, lang):
+    dsc = res.descriptives
+    es = lang == "es"
+    parts = [f"{r['categoría/category']}, n = {int(r['n_obs'])} ({r['%_obs']:.1f}%; {'esperado' if es else 'expected'} {r['%_esp/%_exp']:.1f}%)"
+             for _, r in dsc.iterrows()]
+    return ("Las frecuencias observadas fueron: " if es else "Observed frequencies were: ") + "; ".join(parts) + "."
 
 
 def _directional(d):
@@ -252,6 +271,9 @@ def methods_text(design, lang="es"):
             if d.covariates:
                 ds += f", controlando las covariables {', '.join(d.covariates)}"
             P.append(("Diseño", ds + "."))
+        elif d.analysis == "onesample" and d.dv_type == "nominal":
+            P.append(("Diseño", f"Se empleó un diseño de una sola muestra: se comparó la distribución de {d.dv_name} en sus categorías "
+                                f"con las proporciones esperadas ({_expected_txt(d)})."))
         elif d.analysis == "onesample":
             P.append(("Diseño", f"Se empleó un diseño de una sola muestra: se comparó {d.dv_name} con un valor de referencia conocido "
                                 f"(μ₀ = {d.test_value:g})."))
@@ -314,6 +336,9 @@ def methods_text(design, lang="es"):
             if d.covariates:
                 ds += f", controlling for {', '.join(d.covariates)}"
             P.append(("Design", ds + "."))
+        elif d.analysis == "onesample" and d.dv_type == "nominal":
+            P.append(("Design", f"A single-sample design was used: the distribution of {d.dv_name} across its categories was compared "
+                                f"with the expected proportions ({_expected_txt(d)})."))
         elif d.analysis == "onesample":
             P.append(("Design", f"A single-sample design was used: {d.dv_name} was compared with a known reference value "
                                 f"(μ₀ = {d.test_value:g})."))

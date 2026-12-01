@@ -124,7 +124,7 @@ st.markdown(CSS, unsafe_allow_html=True)
 # --------------------------------------------------------------------------- state
 FIELDS = ["title", "question", "analysis", "design", "dv_type", "iv_type", "dv_name", "iv_name", "levels", "n_factors",
           "factor_b_name", "levels_b", "dv_levels", "covariates", "predictors", "mediator", "moderator", "moderator_type", "moderator_levels", "center",
-          "items", "reverse_items", "scale_min", "scale_max", "alpha_null", "raters", "agree_null", "cluster", "random_slope", "cluster_size", "icc_plan", "rho", "event_rate", "test_value",
+          "items", "reverse_items", "scale_min", "scale_max", "alpha_null", "raters", "agree_null", "cluster", "random_slope", "cluster_size", "icc_plan", "rho", "event_rate", "test_value", "expected_props",
           "effect_label", "effect_custom", "alpha", "power", "dropout", "decimal_comma", "alternative",
           "equivalence_bound", "equivalence_units"]
 LISTS = {"levels", "levels_b", "dv_levels", "covariates", "predictors", "moderator_levels", "items", "reverse_items", "raters"}
@@ -138,6 +138,8 @@ def _load_design(d: Design):
             v = getattr(d, f)
         if f in LISTS:
             v = ", ".join(v)
+        elif f == "expected_props":      # equal proportions are left empty; otherwise percentages, e.g. "60; 25; 15"
+            v = "" if len(set(round(x, 9) for x in v)) <= 1 else "; ".join(f"{100 * x:g}" for x in v)
         st.session_state["k_" + f] = v
 
 
@@ -181,6 +183,8 @@ def current_design():
             kw["covariates"] = lst(g["covariates"])
         if g["design"] in ("within", "mixed"):
             kw["rho"] = float(g["rho"])
+    elif a == "onesample" and g["dv_type"] == "nominal":
+        kw.update(dv_type="nominal", dv_name=g["dv_name"], dv_levels=lst(g["dv_levels"]), expected_props=str(g["expected_props"] or ""))
     elif a == "onesample":
         kw.update(dv_type=g["dv_type"] if g["dv_type"] in ("continuous", "ordinal") else "continuous", dv_name=g["dv_name"],
                   test_value=float(str(g["test_value"] if g["test_value"] is not None else 0).replace(",", ".")))
@@ -362,7 +366,8 @@ with main:
             st.radio(t("q_analysis", lang), ["compare", "onesample", "correlation", "regression", "association", "mediation", "moderation", "reliability", "agreement", "multilevel"], key="k_analysis",
                      format_func=lambda a: t("an_" + a, lang),
                      help=L("Comparar: diferencias entre grupos o momentos. "
-                            "Una muestra: si la media de tu muestra difiere de un valor conocido (media normativa de un test, punto medio de la escala). "
+                            "Una muestra: si la media de tu muestra difiere de un valor conocido (media normativa de un test, punto medio de la escala) "
+                            "o si sus categorías se reparten como cabría esperar (p. ej., como en la población general). "
                             "Correlación: si dos variables varían juntas. "
                             "Regresión: predecir una variable a partir de otras. Asociación: relación entre dos variables de categorías. "
                             "Mediación: si X influye en Y a través de un mediador M (efecto indirecto). "
@@ -372,7 +377,8 @@ with main:
                             "Multinivel: predecir una variable cuando las observaciones están agrupadas (alumnado en clases, pacientes por terapeuta, "
                             "medidas repetidas de una misma persona) y, por tanto, no son independientes.",
                             "Compare: differences between groups or time points. "
-                            "One sample: whether your sample mean differs from a known value (test norm, scale midpoint). "
+                            "One sample: whether your sample mean differs from a known value (test norm, scale midpoint) "
+                            "or whether its categories are distributed as expected (e.g., as in the general population). "
                             "Correlation: whether two variables vary together. "
                             "Regression: predict one variable from others. Association: relation between two categorical variables. "
                             "Mediation: whether X affects Y through a mediator M (indirect effect). "
@@ -419,16 +425,32 @@ with main:
                               help=L("Cuánto se parecen las puntuaciones de una misma persona entre medidas. 0.5 es un valor prudente si no lo sabes.",
                                      "How similar a person's scores are across measurements. 0.5 is a sensible default if unknown."))
             elif a == "onesample":
-                if ss.get("k_dv_type") not in ("continuous", "ordinal"):
+                if ss.get("k_dv_type") not in TYPES:
                     ss.k_dv_type = "continuous"
                 c1.text_input(t("q_dv_name", lang), key="k_dv_name", help=L("Lo que mides en tu muestra (VD).", "What you measure in your sample (DV)."))
-                c2.number_input(t("q_test_value", lang), step=1.0, key="k_test_value",
-                                help=L("El valor conocido con el que comparas la media: la media normativa del test (p. ej., CI = 100, T = 50), "
-                                       "el punto medio de la escala (3 en un Likert 1–5), un punto de corte clínico o el valor de un estudio previo. "
-                                       "Fíjalo antes de ver los datos.",
-                                       "The known value you compare the mean with: the test norm (e.g., IQ = 100, T = 50), the scale midpoint "
-                                       "(3 on a 1–5 Likert), a clinical cut-off or a prior study's value. Set it before seeing the data."))
-                c3.selectbox(t("q_dv_type", lang), ["continuous", "ordinal"], key="k_dv_type", format_func=lambda x: t("t_" + x, lang), help=tip_type)
+                c3.selectbox(t("q_dv_type", lang), TYPES, key="k_dv_type", format_func=lambda x: t("t_" + x, lang),
+                             help=tip_type + L(" Con una VD nominal se comparan las frecuencias de cada categoría con unas proporciones esperadas "
+                                               "(chi-cuadrado de bondad de ajuste).",
+                                               " With a nominal DV, the frequency of each category is compared with expected proportions "
+                                               "(chi-square goodness of fit)."))
+                if ss.k_dv_type == "nominal":
+                    c2.text_input(t("q_dv_levels", lang), key="k_dv_levels")
+                    c2.text_input(t("q_expected_props", lang), key="k_expected_props", placeholder="60; 25; 15",
+                                  help=L("Lo que esperarías si no hubiera nada especial en tu muestra: las proporciones de la población general, "
+                                         "de un baremo o de un estudio previo, en el mismo orden que las categorías (porcentajes, proporciones "
+                                         "o razones como 9:3:3:1; se reescalan para sumar 100%). Sepáralas con punto y coma. Déjalo vacío si "
+                                         "esperas el mismo número de casos en cada categoría. Fíjalas antes de ver los datos.",
+                                         "What you would expect if nothing were special about your sample: proportions in the general population, "
+                                         "a norm table or a prior study, in the same order as the categories (percentages, proportions or ratios "
+                                         "such as 9:3:3:1; they are rescaled to sum to 100%). Separate them with semicolons. Leave it empty if you "
+                                         "expect the same number of cases in every category. Set them before seeing the data."))
+                else:
+                    c2.number_input(t("q_test_value", lang), step=1.0, key="k_test_value",
+                                    help=L("El valor conocido con el que comparas la media: la media normativa del test (p. ej., CI = 100, T = 50), "
+                                           "el punto medio de la escala (3 en un Likert 1–5), un punto de corte clínico o el valor de un estudio previo. "
+                                           "Fíjalo antes de ver los datos.",
+                                           "The known value you compare the mean with: the test norm (e.g., IQ = 100, T = 50), the scale midpoint "
+                                           "(3 on a 1–5 Likert), a clinical cut-off or a prior study's value. Set it before seeing the data."))
             elif a == "association":
                 c1.text_input(t("q_iv_name", lang), key="k_iv_name")
                 c1.text_input(t("q_levels", lang), key="k_levels")

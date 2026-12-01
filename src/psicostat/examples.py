@@ -210,6 +210,13 @@ def example(name: str, seed: int = 42):
                    analysis="onesample", dv_name="ansiedad_T", test_value=50)
         n = 45
         df = pd.DataFrame({"id": _ids(n), "ansiedad_T": rng.normal(54, 10, n).round(0)})
+    elif name == "goodness":
+        d = Design(title="Estilos de apego en una muestra clínica",
+                   question="¿Se distribuyen los estilos de apego de los pacientes como en la población general (60% seguro, 25% evitativo, 15% ansioso)?",
+                   analysis="onesample", dv_type="nominal", dv_name="apego", dv_levels=["seguro", "evitativo", "ansioso"],
+                   expected_props=[0.60, 0.25, 0.15])
+        n = 120
+        df = pd.DataFrame({"id": _ids(n), "apego": rng.choice(d.dv_levels, n, p=[.46, .32, .22])})
     else:
         raise KeyError(f"Unknown example '{name}'. Available: {', '.join(EXAMPLES)}")
     return d, df
@@ -217,4 +224,4 @@ def example(name: str, seed: int = 42):
 
 EXAMPLES = ["ttest", "mannwhitney", "paired", "anova", "factorial", "ancova", "rm", "mixed", "chi2",
             "correlation", "regression", "logistic", "ordinal", "mediation", "moderation", "reliability", "kappa", "icc", "multilevel", "mcnemar", "equivalence",
-            "partial", "onesample"]
+            "partial", "onesample", "goodness"]
