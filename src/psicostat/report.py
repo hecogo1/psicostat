@@ -316,6 +316,9 @@ def methods_text(design, lang="es"):
                 "Se informan los coeficientes de acuerdo con intervalos de confianza al 95%. " if rec.test in AGREEMENT_TESTS else
                 "Se informan los coeficientes no estandarizados con intervalos de confianza al 95% y los componentes de varianza. " if rec.test == "mixedlm" else
                 "Se informan tamaños del efecto con intervalos de confianza al 95%. ")
+        if rec.test == "anova_factorial":
+            ana += ("Si la interacción resultaba significativa, se descompuso mediante los efectos simples de cada factor en cada nivel "
+                    "del otro, con el término de error del modelo completo y corrección de Holm. ")
         ana += _equivalence_methods(d, "es")
         ana += (f"El nivel de significación fue α = {fmt_num(d.alpha, True)} "
                 f"({_tails_es(d)}). Los análisis se realizaron con PsicoStat v{__version__} (Python; SciPy y statsmodels).")
@@ -381,6 +384,9 @@ def methods_text(design, lang="es"):
                 "Agreement coefficients are reported with 95% confidence intervals. " if rec.test in AGREEMENT_TESTS else
                 "Unstandardized coefficients are reported with 95% confidence intervals, together with the variance components. " if rec.test == "mixedlm" else
                 "Effect sizes are reported with 95% confidence intervals. ")
+        if rec.test == "anova_factorial":
+            ana += ("If the interaction was significant, it was decomposed into the simple effects of each factor at each level "
+                    "of the other, using the error term of the full model and Holm's correction. ")
         ana += _equivalence_methods(d, "en")
         ana += (f"The significance level was α = {fmt_num(d.alpha, True)} "
                 f"({_tails_en(d)}). Analyses were run with PsicoStat v{__version__} (Python; SciPy and statsmodels).")
@@ -466,11 +472,38 @@ def results_text(res, lang="es"):
         else:
             out.append(f"Ninguna comparación post hoc ({res.posthoc_method}) fue significativa." if es else
                        f"No post hoc comparison ({res.posthoc_method}) was significant.")
+    se_tab = res.extra_tables.get("simple_effects")
+    if se_tab is not None and len(se_tab):
+        out.append(simple_effects_text(se_tab, d.alpha, lang))
     if getattr(res, "equivalence", None):
         return [p for p in out if p]
     out.append("Recuerda: un resultado no significativo no demuestra ausencia de efecto." if es and any(r["p"] is not None and r["p"] >= d.alpha for r in res.rows)
                else ("Remember: a non-significant result does not show the absence of an effect." if (not es and any(r["p"] is not None and r["p"] >= d.alpha for r in res.rows)) else ""))
     return [p for p in out if p]
+
+
+def simple_effects_text(tab, alpha, lang="es"):
+    """APA paragraph decomposing a significant A × B interaction into simple effects (#46)."""
+    es = lang == "es"
+    ci_lab = "IC 95%" if es else "95% CI"
+    parts = []
+    for fac, fam in tab.groupby("efecto/effect", sort=False):
+        items = []
+        for _, r in fam.iterrows():
+            sig = r["p_Holm"] < alpha
+            stat = (f"F({r['gl/df']}) = {fmt_num(r['F'])}, {fmt_p(r['p_Holm'])}, η²p = {fmt_num(r['η²p'], True)}, "
+                    f"{ci_lab} [{fmt_num(r['IC95_inf/CI95_low'], True)}, {fmt_num(r['IC95_sup/CI95_high'], True)}]")
+            if es:
+                items.append(f"{'fue' if sig else 'no fue'} significativo cuando {r['en/at']} ({stat})")
+            else:
+                items.append(f"{'was' if sig else 'was not'} significant when {r['en/at']} ({stat})")
+        joined = "; ".join(items)
+        parts.append(f"El efecto de {fac} {joined}." if es else f"The effect of {fac} {joined}.")
+    head = ("Dado que la interacción fue significativa, se analizaron los efectos simples de cada factor en cada nivel del otro "
+            "(prueba F con el término de error del modelo completo; p corregidas por Holm dentro de cada factor). " if es else
+            "Because the interaction was significant, the simple effects of each factor at each level of the other were analysed "
+            "(F tests with the error term of the full model; Holm-adjusted p values within each factor). ")
+    return head + " ".join(parts)
 
 
 def _tables(res, lang):
@@ -485,6 +518,7 @@ def _tables(res, lang):
     for k, v in res.extra_tables.items():
         name = {"coefficients": ("Coeficientes", "Coefficients"), "model": ("Ajuste del modelo", "Model fit"),
                 "adjusted_means": ("Medias ajustadas", "Adjusted means"),
+                "simple_effects": ("Efectos simples de la interacción", "Simple effects of the interaction"),
                 "thresholds": ("Umbrales (puntos de corte)", "Thresholds (cut-points)"),
                 "brant": ("Prueba de Brant de odds proporcionales", "Brant test of proportional odds"),
                 "paths": ("Sendas de mediación", "Mediation paths"),

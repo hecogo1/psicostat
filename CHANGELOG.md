@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/); v
 
 ## [Sin publicar] / Unreleased
 
+### Añadido / Added
+- Efectos simples en el ANOVA factorial entre sujetos: si la interacción A × B es significativa, se descompone con los efectos simples de cada factor en cada nivel del otro (prueba F con el término de error del modelo completo, válida con celdas desiguales), η²p con IC 95% por la F no central y p corregida por Holm dentro de cada factor; tabla «Efectos simples de la interacción», párrafo APA en es/en (con coma decimal) y mención en el Método. Validado frente a la prueba de igualdad de medias de celda (statsmodels `f_test`) y a SC_entre del subconjunto / MC_error del modelo completo (#46) / Simple effects after a significant interaction in the between-subjects factorial ANOVA (pooled error term, partial η² with 95% CI, Holm-adjusted p), report table and APA text; validated against the cell-means model.
+
 ## [0.8.0] - 2026-12-04
 
 ### Añadido / Added
