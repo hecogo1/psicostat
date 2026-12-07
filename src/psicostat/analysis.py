@@ -609,6 +609,41 @@ def _anova_table_rows(model, labels, res):
     return tab
 
 
+def simple_effects(df, a, b, y, mse, df_res, levels_a=None, levels_b=None):
+    """Simple effects of each factor at each level of the other in a between-subjects A × B design (#46).
+
+    F = [SS_between within the level / (k − 1)] / MS_error of the full A × B model, with (k − 1, df_error) df.
+    This is the test of equal cell means in the cell-means model, so it is valid with unequal cell sizes
+    (as SPSS /EMMEANS COMPARE, JASP and jamovi with the pooled error term). η²p = SS / (SS + SS_error),
+    95% CI by noncentral F; p values Holm-adjusted within each family (effects of A; effects of B).
+    """
+    out = []
+    for fac, other, lv_other in ((a, b, levels_b), (b, a, levels_a)):
+        present = list(dict.fromkeys(df[other]))
+        order = [lv for lv in (lv_other or []) if lv in present] + sorted(lv for lv in present if lv not in (lv_other or []))
+        fam = []
+        for lev in order:
+            sub = df[df[other] == lev]
+            groups = [grp[y].to_numpy(float) for _, grp in sub.groupby(fac)]
+            if len(groups) < 2:
+                continue
+            m = sub[y].mean()
+            ss = float(sum(len(g) * (g.mean() - m) ** 2 for g in groups))
+            df1 = len(groups) - 1
+            F = ss / df1 / mse
+            ci = E.partial_eta2_ci(F, df1, df_res)
+            fam.append({"efecto/effect": fac, "en/at": f"{other} = {lev}", "F": F, "gl/df": f"{df1}, {int(df_res)}",
+                        "p": float(stats.f.sf(F, df1, df_res)), "η²p": ss / (ss + mse * df_res),
+                        "IC95_inf/CI95_low": ci[0], "IC95_sup/CI95_high": ci[1]})
+        if fam:
+            adj = multipletests([r["p"] for r in fam], method="holm")[1]
+            for r, ph in zip(fam, adj):
+                r["p_Holm"] = float(ph)
+        out += fam
+    cols = ["efecto/effect", "en/at", "F", "gl/df", "p", "p_Holm", "η²p", "IC95_inf/CI95_low", "IC95_sup/CI95_high"]
+    return pd.DataFrame(out, columns=cols)
+
+
 def _factorial(d, df, res, outdir):
     a, b, y = d.iv_name, d.factor_b_name, d.dv_name
     df = df.copy()
@@ -621,7 +656,11 @@ def _factorial(d, df, res, outdir):
                             "p": resid_ok[1], "ok": not resid_ok[1] < .05})
     res.assumptions += [_levene(list(cells.values())), _outliers(cells)]
     ta, tb = f"C(Q('{a}'), Sum)", f"C(Q('{b}'), Sum)"
-    _anova_table_rows(model, {ta: a, tb: b, f"{ta}:{tb}": f"{a} × {b}"}, res)
+    tab = _anova_table_rows(model, {ta: a, tb: b, f"{ta}:{tb}": f"{a} × {b}"}, res)
+    if res.rows[2]["p"] < d.alpha:              # significant interaction: decompose it (#46)
+        df_res = tab.loc["Residual", "df"]
+        res.extra_tables["simple_effects"] = simple_effects(df, a, b, y, tab.loc["Residual", "sum_sq"] / df_res, df_res,
+                                                            d.levels, d.levels_b)
     for row, fac, lv in ((res.rows[0], a, d.levels), (res.rows[1], b, d.levels_b)):
         if row["p"] < d.alpha and df[fac].nunique() > 2:
             res.posthoc, res.posthoc_method = _tukey(_groups_from(df, fac, y, lv)), f"Tukey HSD ({fac})"
