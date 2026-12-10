@@ -238,6 +238,29 @@ def _wilcoxon_posthoc(mat, names):
     return df
 
 
+def _mcnemar_posthoc(mat, names):
+    """Pairwise McNemar tests after a significant Cochran's Q (#48), Holm-adjusted.
+
+    Same rule as the McNemar analysis: exact binomial test if there are < 25 discordant pairs,
+    otherwise χ² with continuity correction (Edwards, 1948). n_10 = 1 in A and 0 in B; n_01 = the reverse.
+    Effect size: Cohen's g with the exact Clopper-Pearson 95% CI.
+    """
+    rows = []
+    for i, j in itertools.combinations(range(len(names)), 2):
+        x, y = mat[:, i], mat[:, j]
+        n10, n01 = int(((x == 1) & (y == 0)).sum()), int(((x == 0) & (y == 1)).sum())
+        tab = np.array([[int(((x == 0) & (y == 0)).sum()), n01], [n10, int(((x == 1) & (y == 1)).sum())]])
+        exact = (n10 + n01) < 25
+        r = mcnemar(tab, exact=exact, correction=True)
+        g, ci = E.cohen_g_mcnemar(n01, n10)
+        rows.append({"A": names[i], "B": names[j], "n_10": n10, "n_01": n01,
+                     "prueba/test": "binomial" if exact else "χ²", "estadístico/statistic": float(r.statistic),
+                     "p": float(r.pvalue), "g_C": g, "IC95_inf/CI95_low": ci[0], "IC95_sup/CI95_high": ci[1]})
+    df = pd.DataFrame(rows)
+    df["p_ajust/p_adj"] = multipletests(df["p"], method="holm")[1]
+    return df
+
+
 # ------------------------------------------------------------------ plotting
 def _save(fig, outdir, name):
     if outdir is None:
@@ -979,6 +1002,14 @@ def _cochran(d, df, res, outdir):
                       "(1000 remuestreos de participantes).",
                       "Effect size: η²_Q = Q / [N(k − 1)] (Serlin et al., 1982), with a 95% percentile bootstrap CI "
                       "(1000 resamples of participants)."))
+    if r.pvalue < d.alpha:              # significant Q: which conditions differ? (#48)
+        res.posthoc, res.posthoc_method = _mcnemar_posthoc(mat, list(d.levels)), "McNemar (Holm)"
+        res.notes.append(("Post hoc de la Q de Cochran: prueba de McNemar para cada par de condiciones (binomial exacta con menos de "
+                          "25 pares discordantes; si no, χ² con corrección de continuidad), g de Cohen con IC 95% de Clopper-Pearson "
+                          "y p corregidas por Holm (1979). n_10 = casos con 1 en A y 0 en B; n_01, al revés.",
+                          "Cochran's Q post hoc: McNemar test for each pair of conditions (exact binomial with fewer than 25 "
+                          "discordant pairs; otherwise continuity-corrected χ²), Cohen's g with Clopper-Pearson 95% CI and "
+                          "Holm (1979) adjusted p values. n_10 = cases with 1 in A and 0 in B; n_01, the reverse."))
     res.figures.append(_plot_profiles(mat.astype(float), d.levels, "p(1)", outdir))
 
 

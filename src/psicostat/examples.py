@@ -184,6 +184,16 @@ def example(name: str, seed: int = 42):
         a = (rng.random(n) < .6).astype(int)
         b = np.where(a == 1, (rng.random(n) < .5).astype(int), (rng.random(n) < .1).astype(int))
         df = pd.DataFrame({"id": _ids(n), "insomnio_antes": a, "insomnio_despues": b})
+    elif name == "cochran":
+        d = Design(title="Ítem resuelto en tres sesiones de entrenamiento",
+                   question="¿Cambia la proporción de participantes que resuelven el ítem a lo largo de las sesiones?",
+                   analysis="compare", design="within", dv_type="nominal", n_groups=3,
+                   levels=["sesion1", "sesion2", "sesion3"], dv_name="resuelto", iv_name="sesion")
+        n = 70
+        skill = rng.normal(0, 1, n)
+        cols = {f"resuelto_{lv}": (rng.random(n) < 1 / (1 + np.exp(-(1.5 * skill + c)))).astype(int)
+                for lv, c in zip(d.levels, (-.8, 0.0, .9))}
+        df = pd.DataFrame({"id": _ids(n), **cols})
     elif name == "equivalence":
         d = Design(title="Examen online frente a presencial",
                    question="¿Es la nota del examen online equivalente a la del presencial (diferencia menor que d = 0.4)?",
@@ -223,5 +233,5 @@ def example(name: str, seed: int = 42):
 
 
 EXAMPLES = ["ttest", "mannwhitney", "paired", "anova", "factorial", "ancova", "rm", "mixed", "chi2",
-            "correlation", "regression", "logistic", "ordinal", "mediation", "moderation", "reliability", "kappa", "icc", "multilevel", "mcnemar", "equivalence",
+            "correlation", "regression", "logistic", "ordinal", "mediation", "moderation", "reliability", "kappa", "icc", "multilevel", "mcnemar", "cochran", "equivalence",
             "partial", "onesample", "goodness"]

@@ -264,3 +264,14 @@ def test_goodness_of_fit_example_in_ui():
     assert not at.exception
     html = " ".join(m.value for m in at.markdown)
     assert "bondad de ajuste" in html and "w = 0.26" in html
+
+
+def test_cochran_example_posthoc_in_ui():
+    at = _app()
+    at.selectbox(key="k_example").set_value("cochran").run()
+    assert at.session_state.k_design == "within" and at.session_state.k_dv_type == "nominal"
+    at.button(key="nav_5").click().run()
+    at.button(key="run").click().run()
+    assert not at.exception
+    html = " ".join(m.value for m in at.markdown)
+    assert "Q de Cochran" in html and "McNemar (Holm)" in html
